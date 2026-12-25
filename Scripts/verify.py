@@ -3,13 +3,15 @@ import os
 import plistlib
 import subprocess
 
-app = Path("Payload/Luma.app")
+app = Path("Payload/MoggVPN.app")
 extension = app / "PlugIns/Tunnel.appex"
 def load(path):
     return plistlib.loads(path.read_bytes())
 
 a = load(app / "Info.plist")
 e = load(extension / "Info.plist")
+assert a["CFBundleDisplayName"] == "MoggVPN"
+assert a["CFBundleIdentifier"] == "app.lumaclient.ios"
 assert set(a["UIDeviceFamily"]) == {1, 2}, "Missing device family"
 assert e["CFBundleIdentifier"] == a["CFBundleIdentifier"] + ".Tunnel"
 assert e["CFBundleVersion"] == a["CFBundleVersion"]

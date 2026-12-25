@@ -1,4 +1,4 @@
-name: Luma iOS
+name: MoggVPN iOS
 on:
   push:
     branches: [main]
@@ -16,15 +16,19 @@ jobs:
       - name: Check subscriptions
         run: |
           xcodebuild -version
-          swiftc -swift-version 5 App/Feed.swift Tests/main.swift -o "$RUNNER_TEMP/check"
+          swiftc -swift-version 5 App/Feed.swift App/Plan.swift Tests/main.swift -o "$RUNNER_TEMP/check"
           "$RUNNER_TEMP/check"
+      - name: Check TCP latency on loopback only
+        run: |
+          swiftc -swift-version 5 App/Feed.swift App/Plan.swift App/Latency.swift Tests/LatencyCheck.swift -o "$RUNNER_TEMP/pingcheck"
+          "$RUNNER_TEMP/pingcheck"
       - name: Generate project
         run: |
           command -v xcodegen || brew install xcodegen
           xcodegen generate
       - name: Build iPhone and iPad app with Network Extension
         run: |
-          xcodebuild -project Luma.xcodeproj -scheme Luma -configuration Release \
+          xcodebuild -project MoggVPN.xcodeproj -scheme MoggVPN -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO build
       - name: Validate synthetic server profiles with the pinned core
@@ -39,8 +43,8 @@ jobs:
       - name: Stage application
         run: |
           mkdir -p Payload
-          ditto --norsrc --noextattr build/Build/Products/Release-iphoneos/Luma.app Payload/Luma.app
-          test -d Payload/Luma.app/PlugIns/Tunnel.appex
+          ditto --norsrc --noextattr build/Build/Products/Release-iphoneos/MoggVPN.app Payload/MoggVPN.app
+          test -d Payload/MoggVPN.app/PlugIns/Tunnel.appex
           plutil -lint VPN.entitlements
       - name: Sign extension and app locally
         run: bash Scripts/package.sh
@@ -48,21 +52,29 @@ jobs:
         run: python3 Scripts/verify.py
       - name: Assemble IPA
         run: |
-          zip -q -r -y Luma.ipa Payload
-          unzip -tq Luma.ipa
-          shasum -a 256 Luma.ipa > Luma.ipa.sha256
+          zip -q -r -y MoggVPN.ipa Payload
+          unzip -tq MoggVPN.ipa
+          shasum -a 256 MoggVPN.ipa > MoggVPN.ipa.sha256
       - name: Downloadable IPA
         uses: actions/upload-artifact@v7
         with:
-          path: Luma.ipa
+          path: MoggVPN.ipa
           archive: false
           if-no-files-found: error
       - name: ZIP with checksum
         uses: actions/upload-artifact@v7
         with:
-          name: Luma-iOS16.3
+          name: MoggVPN-iOS16.3
           path: |
-            Luma.ipa
-            Luma.ipa.sha256
+            MoggVPN.ipa
+            MoggVPN.ipa.sha256
           if-no-files-found: error
           compression-level: 0
+      - name: Bundle source snapshot
+        run: git archive --format=zip --prefix=MoggVPN/ HEAD -o MoggVPN-source.zip
+      - name: Downloadable sources
+        uses: actions/upload-artifact@v7
+        with:
+          path: MoggVPN-source.zip
+          archive: false
+          if-no-files-found: error

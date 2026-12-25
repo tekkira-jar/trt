@@ -5,7 +5,9 @@ struct Feed: Codable, Identifiable {
     var source: URL?
     var links: [String]
     var updated = Date()
-    var usage: String?
+    var plan: Plan?
+    var title: String?
+    var displayName: String { title ?? source?.host ?? "Вручную" }
 
     static func decode(_ text: String) -> String? {
         var s = text.filter { !$0.isWhitespace }.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
@@ -42,12 +44,13 @@ struct Feed: Codable, Identifiable {
         guard input.utf8.count <= 2097152 else { throw URLError(.dataLengthExceedsMaximum) }
         var body = input.trimmingCharacters(in: .whitespacesAndNewlines)
         var source: URL?
-        var usage: String?
+        var plan: Plan?
+        var title: String?
         if body.lowercased().hasPrefix("https://"), !body.contains(where: \.isNewline),
            let url = URL(string: body), url.host != nil {
             source = url
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-            request.setValue("Luma/0.2 iOS", forHTTPHeaderField: "User-Agent")
+            request.setValue("MoggVPN/0.3 iOS", forHTTPHeaderField: "User-Agent")
             let session = URLSession(configuration: .ephemeral)
             defer { session.invalidateAndCancel() }
             let (bytes, response) = try await session.bytes(for: request)
@@ -60,22 +63,15 @@ struct Feed: Codable, Identifiable {
             }
             body = String(decoding: data, as: UTF8.self)
             if let header = http.value(forHTTPHeaderField: "Subscription-Userinfo") {
-                var fields = [String:Int64]()
-                for pair in header.split(separator: ";") {
-                    let p = pair.split(separator: "=")
-                    if p.count == 2 { fields[p[0].trimmingCharacters(in: .whitespaces)] = Int64(p[1].trimmingCharacters(in: .whitespaces)) }
-                }
-                var labels = [String]()
-                if let total = fields["total"], total > 0 {
-                    let used = Double(fields["upload"] ?? 0) + Double(fields["download"] ?? 0)
-                    labels.append(String(format: "%.2f из %.2f ГБ", used/1e9, Double(total)/1e9))
-                }
-                if let t = fields["expire"], t > 0, t < 253402300800 { labels.append("до " + Date(timeIntervalSince1970: Double(t)).formatted(date: .numeric, time: .omitted)) }
-                usage = labels.joined(separator: " · ")
+                plan = Plan(header)
+            }
+            if let value = http.value(forHTTPHeaderField: "Profile-Title") {
+                let name = value.lowercased().hasPrefix("base64:") ? decode(String(value.dropFirst(7))) : value
+                if let name, !name.isEmpty { title = String(name.prefix(100)) }
             }
         }
         let links = parse(body)
         guard !links.isEmpty else { throw URLError(.cannotParseResponse) }
-        return Feed(source: source, links: links, usage: usage)
+        return Feed(source: source, links: links, plan: plan, title: title)
     }
 }

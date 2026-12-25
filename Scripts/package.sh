@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-app=Payload/Luma.app
+app=Payload/MoggVPN.app
 ext="$app/PlugIns/Tunnel.appex"
 for bundle in "$ext" "$app"; do
   echo "Signing $bundle"

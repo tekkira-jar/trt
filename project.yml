@@ -1,4 +1,4 @@
-name: Luma
+name: MoggVPN
 options:
   deploymentTarget:
     iOS: "16.3"
@@ -9,12 +9,12 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    CURRENT_PROJECT_VERSION: 4
-    MARKETING_VERSION: 0.2.2
+    CURRENT_PROJECT_VERSION: 5
+    MARKETING_VERSION: 0.3.0
     TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGN_ENTITLEMENTS: VPN.entitlements
 targets:
-  Luma:
+  MoggVPN:
     type: application
     platform: iOS
     sources: [App]
@@ -23,7 +23,7 @@ targets:
       "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad": "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
       SUPPORTS_MACCATALYST: NO
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-      INFOPLIST_KEY_CFBundleDisplayName: Luma
+      INFOPLIST_KEY_CFBundleDisplayName: MoggVPN
       INFOPLIST_KEY_CFBundleDevelopmentRegion: ru
       GENERATE_INFOPLIST_FILE: YES
       INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -48,7 +48,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
 schemes:
-  Luma:
+  MoggVPN:
     build:
       targets:
-        Luma: all
+        MoggVPN: all

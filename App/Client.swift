@@ -30,7 +30,7 @@ import NetworkExtension
         return nil
     }
 
-    private let missingExtension = "В установленной Luma не найдено расширение VPN (Tunnel.appex). Проверьте, что при установке сохранены PlugIns."
+    private let missingExtension = "В установленной MoggVPN не найдено расширение VPN (Tunnel.appex). Проверьте, что при установке сохранены PlugIns."
 
     private func report(_ failure: Error, stage: String) {
         let detail = failure as NSError
@@ -72,6 +72,7 @@ import NetworkExtension
     }
 
     func choose(_ link: String) {
+        lastFailure = ""
         selected = link
         UserDefaults.standard.set(Self.fingerprint(link), forKey: "lastServer")
     }
@@ -107,7 +108,7 @@ import NetworkExtension
         guard issue.domain == "Luma.Tunnel" else { return "Отключение VPN · \(code)" }
         let explanation: String
         switch issue.code {
-        case 1: explanation = "Не передан сервер. Подключитесь из Luma."
+        case 1: explanation = "Не передан сервер. Подключитесь из MoggVPN."
         case 2: explanation = "Не удалось разобрать ссылку сервера."
         case 3: explanation = "iOS не применила настройки сети."
         case 4: explanation = "Не удалось создать канал для пакетов."
@@ -130,7 +131,7 @@ import NetworkExtension
 
     func refreshIfNeeded() async {
         guard setupComplete, !active, !busy, Date().timeIntervalSince(lastAttempt) > 900 else { return }
-        let stale = feeds.filter { $0.source != nil && Date().timeIntervalSince($0.updated) >= 21600 }
+        let stale = feeds.filter { $0.source != nil && ($0.plan == nil || Date().timeIntervalSince($0.updated) >= 900) }
         guard !stale.isEmpty else { return }
         lastAttempt = Date()
         busy = true
@@ -161,6 +162,22 @@ import NetworkExtension
         try path.setResourceValues(flags)
         feeds = items
         if !items.contains(where: { $0.links.contains(selected) }) { choose(items.first?.links.first ?? "") }
+    }
+
+    // Do not change the active server or replace its credentials during a connection.
+    func refresh(_ feed: Feed) async {
+        guard let url = feed.source, !busy else { return }
+        if !active { await add(url.absoluteString); return }
+        let oldID = feed.id
+        do {
+            let update = try await Feed.load(url.absoluteString)
+            guard let index = feeds.firstIndex(where: { $0.id == oldID }) else { return }
+            var next = feeds
+            next[index].plan = update.plan
+            next[index].title = update.title
+            try save(next)
+            refreshNotice = ""
+        } catch { refreshNotice = "Не удалось обновить остаток тарифа." }
     }
 
     func add(_ text: String) async {
@@ -195,9 +212,9 @@ import NetworkExtension
             choose(selected)
             let config = NETunnelProviderProtocol()
             config.providerBundleIdentifier = tunnelID
-            config.serverAddress = "Luma"
+            config.serverAddress = "MoggVPN"
             manager.protocolConfiguration = config
-            manager.localizedDescription = "Luma"
+            manager.localizedDescription = "MoggVPN"
             manager.isEnabled = true
             try await manager.saveToPreferences()
             stage = "Чтение сохранённого профиля VPN"

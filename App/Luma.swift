@@ -2,7 +2,7 @@ import SwiftUI
 import NetworkExtension
 import PhotosUI
 
-@main struct LumaApp: App {
+@main struct MoggVPNApp: App {
     var body: some Scene { WindowGroup { Home().preferredColorScheme(.dark) } }
 }
 
@@ -15,7 +15,13 @@ struct Home: View {
     @State private var input = ""
     @State private var removing: Feed?
     @Environment(\.scenePhase) private var phase
-    private let mint = Color(red: 0.39, green: 0.95, blue: 0.79)
+    @StateObject private var latency = Latency()
+    @State private var details: Feed?
+    @State private var refreshing = Set<UUID>()
+    @AppStorage("volumeUnit") private var unit = "auto"
+    private var locked: Bool { client.active || client.busy }
+    private var connected: Bool { client.status == .connected }
+    private var accent: Color { connected ? Style.green : Style.ice }
     var label: String {
         switch client.status {
         case .connected: return "Подключено"
@@ -27,41 +33,50 @@ struct Home: View {
     var body: some View {
         NavigationStack {
             GeometryReader { area in
-                if area.size.width >= 720 {
-                    HStack(alignment: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    HStack(spacing: 10) {
+                        BrandMark().frame(width: 32, height: 28)
+                        (Text("Mogg").foregroundColor(.white) + Text("VPN").foregroundColor(Style.ice))
+                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                        Spacer()
+                        if client.busy { ProgressView() }
+                        Button { adding = true } label: {
+                            Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
+                                .frame(width: 40,height: 40).background(.white.opacity(0.09), in: Circle())
+                        }.accessibilityLabel("Добавить подписку").disabled(locked)
+                    }.padding(.horizontal, 22).padding(.vertical, 10)
+                    if area.size.width >= 720 {
+                        HStack(spacing: 0) {
+                            ScrollView {
+                                controls.frame(maxWidth: .infinity)
+                                    .padding(.top, max(0, (area.size.height - 480) / 2))
+                                    .padding(.horizontal, 20)
+                            }.frame(width: min(415, area.size.width * 0.42))
+                            Divider()
+                            ScrollView { profiles.frame(maxWidth: 720).padding(20) }
+                                .frame(maxWidth: .infinity)
+                        }
+                    } else {
                         ScrollView {
-                            controls.frame(maxWidth: .infinity)
-                                .padding(.top, max(0, (area.size.height - 410) / 2))
-                        }.frame(width: min(390, area.size.width * 0.41))
-                        Divider()
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 16) {
-                                Text("Подписки").font(.title2.bold())
-                                if client.feeds.isEmpty {
-                                    VStack(spacing: 12) {
-                                        Image(systemName: "network").font(.largeTitle).foregroundColor(mint)
-                                        Text("Нет серверов").font(.headline)
-                                        Text("Добавьте ссылку на подписку или список серверов.")
-                                            .foregroundColor(.secondary).multilineTextAlignment(.center)
-                                    }.frame(maxWidth: .infinity).padding(.vertical, 36)
-                                }
-                                profiles
-                            }.frame(maxWidth: 700, alignment: .leading).padding(24)
-                        }.frame(maxWidth: .infinity)
-                    }
-                } else {
-                    ScrollView {
-                        VStack(spacing: 18) {
-                            controls
-                            profiles
-                        }.frame(maxWidth: 560).padding().frame(maxWidth: .infinity)
+                            VStack(spacing: 24) {
+                                controls
+                                if !client.feeds.isEmpty { profiles }
+                            }
+                            .frame(maxWidth: 570).padding(.horizontal, 16).padding(.bottom, 30)
+                            .frame(maxWidth: .infinity)
+                        }
                     }
                 }
             }
-            .background(LinearGradient(colors: [Color(red: 0.04, green: 0.13, blue: 0.16), .black], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
-            .navigationTitle("Luma")
-            .toolbar {
-                Button { adding = true } label: { Label("Добавить", systemImage: "plus.circle") }.disabled(client.active || client.busy)
+            .background {
+                ZStack {
+                    Color(red: 0.027, green: 0.043, blue: 0.086)
+                    RadialGradient(colors: [accent.opacity(0.13), .clear], center: .top, startRadius: 0, endRadius: 520)
+                }.ignoresSafeArea()
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(item: $details) { feed in
+                PlanDetails(feed: feed, unit: $unit).presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $adding) {
                 NavigationStack {
@@ -102,7 +117,7 @@ struct Home: View {
                     .toolbar { Button("Отмена") { adding = false } }
                 }.onDisappear { input = ""; qrError = false }
             }
-            .alert("Luma", isPresented: Binding(get: { !client.error.isEmpty }, set: { _ in client.error = "" })) {
+            .alert("MoggVPN", isPresented: Binding(get: { !client.error.isEmpty }, set: { _ in client.error = "" })) {
                 Button("OK") {}
             } message: { Text(client.error) }
             .confirmationDialog("Удалить подписку и её серверы?", isPresented: Binding(get: { removing != nil }, set: { _ in removing = nil }), presenting: removing) { item in
@@ -112,7 +127,9 @@ struct Home: View {
                 }
             }
         }
-        .tint(mint)
+        .tint(Style.ice)
+        .onChange(of: client.active) { _ in latency.reset() }
+        .onChange(of: client.feeds.map(\.links)) { _ in latency.reset() }
         .onReceive(NotificationCenter.default.publisher(for: .NEVPNStatusDidChange)) { _ in client.sync() }
         .task { await client.setup(); await client.refreshIfNeeded() }
         .onChange(of: phase) { value in
@@ -120,80 +137,120 @@ struct Home: View {
         }
     }
 
-    private var profiles: some View {
-        ForEach(client.feeds) { feed in section(feed) }
-    }
-
     private var controls: some View {
-        VStack(spacing: 18) {
-            Button { Task { await client.toggle() } } label: {
-                Image(systemName: "power")
-                    .font(.system(size: 48, weight: .medium))
-                    .foregroundStyle(client.active ? Color.black : mint)
-                    .frame(width: 142, height: 142)
-                    .background(client.active ? mint : mint.opacity(0.09), in: Circle())
-                    .overlay(Circle().stroke(mint, lineWidth: 2))
-                    .padding(12).overlay(Circle().stroke(mint.opacity(0.2)))
-                    .shadow(color: mint.opacity(0.26), radius: 25)
+        VStack(spacing: 11) {
+            PowerButton(color: accent, connected: connected, pending: client.active && !connected) {
+                Task { await client.toggle() }
             }
-            .accessibilityLabel(client.active ? "Отключить VPN" : "Подключить VPN")
             .disabled(client.busy || (!client.active && client.selected.isEmpty))
-            .padding(.top, 24)
-            VStack(spacing: 6) {
-                Text(label).font(.title2.bold())
-                Text(client.selected.isEmpty ? (client.active ? "Luma VPN" : "Выберите сервер") : Feed.name(client.selected))
-                    .foregroundStyle(.secondary).lineLimit(1)
+            .padding(.top, 8)
+            HStack(spacing: 8) {
+                Circle().fill(client.active ? accent : Color.secondary).frame(width: 7,height: 7)
+                Text(label).font(.system(size: 23, weight: .bold, design: .rounded))
+            }
+            if !client.selected.isEmpty {
+                HStack(spacing: 7) {
+                    Text(Feed.name(client.selected)).lineLimit(1)
+                    PingButton(latency: latency, link: client.selected)
+                }.font(.subheadline).foregroundStyle(.secondary)
             }
             if !client.lastFailure.isEmpty && !client.active {
-                VStack(spacing: 8) {
-                    Text(client.lastFailure)
-                        .font(.footnote.weight(.medium))
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    Text("Luma 0.2.2").font(.caption2)
-                }
-                .foregroundColor(.orange)
-                .padding(12)
-                .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                Text(client.lastFailure).font(.footnote.weight(.medium))
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled).foregroundColor(.orange).padding(12)
+                    .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
             }
-            if client.busy { ProgressView() }
             if !client.refreshNotice.isEmpty {
                 Text(client.refreshNotice).font(.footnote).foregroundColor(.orange)
             }
             if client.feeds.isEmpty {
-                Button { adding = true } label: { Label("Добавить подписку", systemImage: "plus.circle.fill") }
-                    .buttonStyle(.borderedProminent).foregroundStyle(.black).disabled(client.busy || client.active)
+                Text("Добавьте ссылку от провайдера или выберите снимок с QR-кодом.")
+                    .multilineTextAlignment(.center).foregroundStyle(.secondary).font(.subheadline)
+                Button { adding = true } label: {
+                    Label("Добавить подписку", systemImage: "plus").font(.headline).padding(6)
+                }.buttonStyle(.borderedProminent).foregroundColor(.black).disabled(locked)
+            } else if client.active {
+                Text("Чтобы сменить сервер, отключите VPN.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var profiles: some View {
+        LazyVStack(alignment: .leading, spacing: 15) {
+            if client.feeds.isEmpty {
+                Label("Здесь появятся серверы", systemImage: "network").foregroundStyle(.secondary)
+            }
+            ForEach(client.feeds) { feed in section(feed) }
+            if !client.feeds.isEmpty {
+                Text(client.active ? "Пинг измеряется через VPN." : "Пинг показывает время TCP-подключения к серверу.")
+                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 6)
             }
         }
     }
 
     func section(_ feed: Feed) -> some View {
-        LazyVStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(feed.source?.host ?? "Вручную").font(.headline)
+        LazyVStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(feed.displayName).font(.headline).lineLimit(1)
                 Spacer()
-                if let url = feed.source {
-                    Button { Task { await client.add(url.absoluteString) } } label: { Label("Обновить", systemImage: "arrow.clockwise") }
+                if feed.source != nil {
+                    Button {
+                        refreshing.insert(feed.id)
+                        Task { await client.refresh(feed); refreshing.remove(feed.id) }
+                    } label: {
+                        if refreshing.contains(feed.id) { ProgressView() }
+                        else { Image(systemName: "arrow.clockwise").frame(width: 38, height: 40) }
+                    }.disabled(client.busy || refreshing.contains(feed.id)).accessibilityLabel("Обновить подписку")
                 }
-                Button { removing = feed } label: { Label("Удалить", systemImage: "trash") }
-            }.labelStyle(.iconOnly)
-            Text(feed.updated.formatted(date: .numeric, time: .shortened)).font(.caption).foregroundStyle(.secondary)
-            if let usage = feed.usage { Text(usage).font(.caption) }
-            ForEach(feed.links, id: \.self) { link in
-                Divider()
-                Button {
-                    client.choose(link)
-                } label: {
-                    HStack {
-                        Image(systemName: client.selected == link ? "checkmark.circle.fill" : "circle")
-                        Text(Feed.name(link)).foregroundStyle(.white).lineLimit(1)
-                        Spacer()
-                        Text(String(link.prefix(while: { $0 != ":" })).uppercased()).font(.caption2.bold())
-                    }.padding(.vertical, 5).contentShape(Rectangle())
-                }
+                Menu {
+                    if feed.source != nil {
+                        Button { details = feed } label: { Label("Данные тарифа", systemImage: "chart.bar") }
+                    }
+                    Button(role: .destructive) { removing = feed } label: {
+                        Label("Удалить подписку", systemImage: "trash")
+                    }.disabled(locked)
+                } label: { Image(systemName: "ellipsis").frame(width: 34,height: 40) }
+                .accessibilityLabel("Действия с подпиской")
+            }.padding(.horizontal, 16).padding(.top, 6)
+            if feed.source != nil {
+                Button { details = feed } label: {
+                    PlanPanel(plan: feed.plan, unit: unit)
+                }.buttonStyle(.plain).padding(.horizontal, 14).padding(.top, 6)
             }
-        }.padding().background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 22))
-        .disabled(client.active || client.busy)
+            HStack {
+                Text("Серверы · \(feed.links.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Button { latency.measure(feed.links) } label: {
+                    Label("Пинг всех", systemImage: "waveform.path.ecg").font(.subheadline.weight(.medium))
+                        .frame(minHeight: 40)
+                }.disabled(latency.checking)
+            }.padding(.horizontal, 16).padding(.top, 7)
+            ForEach(feed.links, id: \.self) { link in
+                let selected = client.selected == link
+                HStack(spacing: 6) {
+                    Button { client.choose(link) } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 19)).foregroundColor(selected ? accent : .white.opacity(0.25))
+                            VStack(alignment: .leading,spacing: 4) {
+                                Text(Feed.name(link)).font(.subheadline.weight(.semibold)).lineLimit(2)
+                                    .foregroundColor(.white)
+                                Text(String(link.prefix { $0 != ":" }).uppercased())
+                                    .font(.system(size: 10,weight: .bold,design: .rounded))
+                                    .tracking(0.9).foregroundColor(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                        }.contentShape(Rectangle()).frame(minHeight: 50)
+                    }.buttonStyle(.plain).disabled(locked)
+                    PingButton(latency: latency, link: link)
+                }
+                .padding(.vertical, 5).padding(.horizontal, 10)
+                .background(selected ? accent.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 15))
+                .overlay(RoundedRectangle(cornerRadius: 15).stroke(selected ? accent.opacity(0.27) : .clear))
+                .padding(.horizontal, 7).padding(.vertical, 2)
+            }
+        }.padding(.bottom, 7)
+        .background(Style.panel, in: RoundedRectangle(cornerRadius: 23))
+        .overlay(RoundedRectangle(cornerRadius: 23).stroke(.white.opacity(0.075)))
     }
 }
