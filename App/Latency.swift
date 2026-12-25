@@ -13,7 +13,7 @@ private final class TCPAttempt: @unchecked Sendable {
     func run(_ server: ServerEndpoint) async -> Int? {
         guard let port = NWEndpoint.Port(rawValue: server.port) else { return nil }
         return await withCheckedContinuation { result in
-            queue.async {
+            queue.async { [self] in
                 let socket = NWConnection(host: NWEndpoint.Host(server.host), port: port, using: .tcp)
                 self.connection = socket
                 self.reply = result
