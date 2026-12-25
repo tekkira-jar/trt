@@ -26,8 +26,21 @@ jobs:
           xcodebuild -project Luma.xcodeproj -scheme Luma -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO build
-      - name: Package and verify
+      - name: Stage application
+        run: |
+          mkdir -p Payload
+          ditto --norsrc --noextattr build/Build/Products/Release-iphoneos/Luma.app Payload/Luma.app
+          test -d Payload/Luma.app/PlugIns/Tunnel.appex
+          plutil -lint VPN.entitlements
+      - name: Sign extension and app locally
         run: bash Scripts/package.sh
+      - name: Verify iOS binaries and entitlements
+        run: python3 Scripts/verify.py
+      - name: Assemble IPA
+        run: |
+          zip -q -r -y Luma.ipa Payload
+          unzip -tq Luma.ipa
+          shasum -a 256 Luma.ipa > Luma.ipa.sha256
       - name: Downloadable IPA
         uses: actions/upload-artifact@v7
         with:
