@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import LibXray
 
 func decode(_ text: String?) throws -> [String:Any] {
@@ -26,6 +27,10 @@ for (i,link) in samples.enumerated() {
     let standalone = try decode(LibXrayTestXray(request))
     print("Validation outbound", i, standalone)
     fflush(stdout)
+    var sockets: [Int32] = [-1, -1]
+    precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets) == 0)
+    defer { Darwin.close(sockets[0]); Darwin.close(sockets[1]) }
+    LibXraySetTunFd(sockets[0])
     fixed["inbounds"] = [inbound]
     try JSONSerialization.data(withJSONObject: fixed).write(to: url)
     let result = try decode(LibXrayTestXray(request))
