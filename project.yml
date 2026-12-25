@@ -1,0 +1,54 @@
+name: Luma
+options:
+  deploymentTarget:
+    iOS: "16.3"
+packages:
+  SwiftyXrayKit:
+    url: https://github.com/dima-u/SwiftyXrayKit.git
+    revision: 3c5405521ae547de110f6ea65df00b1c05f6a0bc
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CURRENT_PROJECT_VERSION: 2
+    MARKETING_VERSION: 0.2.0
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGN_ENTITLEMENTS: VPN.entitlements
+targets:
+  Luma:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.lumaclient.ios
+      "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad": "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+      SUPPORTS_MACCATALYST: NO
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      INFOPLIST_KEY_CFBundleDisplayName: Luma
+      INFOPLIST_KEY_CFBundleDevelopmentRegion: ru
+      GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+    dependencies:
+      - target: Tunnel
+        embed: true
+  Tunnel:
+    type: app-extension
+    platform: iOS
+    sources: [Tunnel]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.lumaclient.ios.Tunnel
+    dependencies:
+      - package: SwiftyXrayKit
+    info:
+      path: TunnelInfo.plist
+      properties:
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
+schemes:
+  Luma:
+    build:
+      targets:
+        Luma: all

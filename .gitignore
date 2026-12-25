@@ -1,0 +1,12 @@
+build/
+Payload/
+*.ipa
+*.p12
+*.mobileprovision
+*.xcodeproj/
+TunnelInfo.plist
+.DS_Store
+.DerivedData/
+*.xcuserstate
+profiles.json
+.env

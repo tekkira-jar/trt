@@ -1,0 +1,38 @@
+name: Luma iOS
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check subscriptions
+        run: |
+          xcodebuild -version
+          swiftc -swift-version 5 App/Feed.swift Tests/main.swift -o "$RUNNER_TEMP/check"
+          "$RUNNER_TEMP/check"
+      - name: Generate project
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build iPhone and iPad app with Network Extension
+        run: |
+          xcodebuild -project Luma.xcodeproj -scheme Luma -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Package and verify
+        run: bash Scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Luma-iOS16.3
+          path: |
+            Luma.ipa
+            Luma.ipa.sha256
+          if-no-files-found: error
+          compression-level: 0
