@@ -7,6 +7,6 @@ for bundle in "$ext" "$app"; do
   codesign --force --sign - --timestamp=none --entitlements VPN.entitlements "$bundle"
   codesign --verify --verbose=2 "$bundle"
   plist="$RUNNER_TEMP/$(basename "$bundle").plist"
-  codesign --display --entitlements - "$bundle" > "$plist"
+  codesign --display --entitlements - --xml "$bundle" > "$plist"
   plutil -lint "$plist"
 done
