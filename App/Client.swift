@@ -11,6 +11,7 @@ import NetworkExtension
     @Published var lastFailure = ""
     private var attempt = UUID()
     private var connecting = false
+    private var reachedConnected = false
     @Published var refreshNotice = ""
     private var setupComplete = false
     private var lastAttempt = Date.distantPast
@@ -81,6 +82,7 @@ import NetworkExtension
         let old = status
         status = manager.connection.status
         if status == .connected {
+            reachedConnected = true
             connecting = false
             lastFailure = ""
         }
@@ -105,6 +107,10 @@ import NetworkExtension
         let underlying = failure.userInfo[NSUnderlyingErrorKey] as? NSError
         let issue = underlying?.domain == "Luma.Tunnel" ? underlying! : failure
         let code = "\(issue.domain) / \(issue.code)"
+        if issue.domain == "NEVPNConnectionErrorDomain", issue.code == 12 {
+            let when = reachedConnected ? "после подключения" : "при запуске"
+            return "Сбой VPN-расширения \(when).\n\(code) · MoggVPN 0.3.1"
+        }
         guard issue.domain == "Luma.Tunnel" else { return "Отключение VPN · \(code)" }
         let explanation: String
         switch issue.code {
@@ -203,6 +209,7 @@ import NetworkExtension
         guard !selected.isEmpty else { return }
         guard let tunnelID else { error = missingExtension; return }
         attempt = UUID()
+        reachedConnected = false
         lastFailure = ""
         var stage = "Сохранение профиля VPN"
         busy = true
@@ -210,13 +217,17 @@ import NetworkExtension
         do {
             requestedStop = false
             choose(selected)
-            let config = NETunnelProviderProtocol()
-            config.providerBundleIdentifier = tunnelID
-            config.serverAddress = "MoggVPN"
-            manager.protocolConfiguration = config
-            manager.localizedDescription = "MoggVPN"
-            manager.isEnabled = true
-            try await manager.saveToPreferences()
+            // Preserve a matching installed profile rather than replacing it on every attempt.
+            let installed = manager.protocolConfiguration as? NETunnelProviderProtocol
+            if installed?.providerBundleIdentifier != tunnelID || !manager.isEnabled || manager.localizedDescription != "MoggVPN" {
+                let config = NETunnelProviderProtocol()
+                config.providerBundleIdentifier = tunnelID
+                config.serverAddress = "MoggVPN"
+                manager.protocolConfiguration = config
+                manager.localizedDescription = "MoggVPN"
+                manager.isEnabled = true
+                try await manager.saveToPreferences()
+            }
             stage = "Чтение сохранённого профиля VPN"
             try await manager.loadFromPreferences()
             stage = "Запуск VPN-расширения"

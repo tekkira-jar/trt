@@ -9,8 +9,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    CURRENT_PROJECT_VERSION: 5
-    MARKETING_VERSION: 0.3.0
+    CURRENT_PROJECT_VERSION: 6
+    MARKETING_VERSION: 0.3.1
     TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGN_ENTITLEMENTS: VPN.entitlements
 targets:
@@ -19,6 +19,7 @@ targets:
     platform: iOS
     sources: [App]
     settings:
+      PRODUCT_NAME: Luma
       PRODUCT_BUNDLE_IDENTIFIER: app.lumaclient.ios
       "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad": "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
       SUPPORTS_MACCATALYST: NO

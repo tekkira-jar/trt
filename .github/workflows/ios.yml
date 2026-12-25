@@ -43,8 +43,8 @@ jobs:
       - name: Stage application
         run: |
           mkdir -p Payload
-          ditto --norsrc --noextattr build/Build/Products/Release-iphoneos/MoggVPN.app Payload/MoggVPN.app
-          test -d Payload/MoggVPN.app/PlugIns/Tunnel.appex
+          ditto --norsrc --noextattr build/Build/Products/Release-iphoneos/Luma.app Payload/Luma.app
+          test -d Payload/Luma.app/PlugIns/Tunnel.appex
           plutil -lint VPN.entitlements
       - name: Sign extension and app locally
         run: bash Scripts/package.sh

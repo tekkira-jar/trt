@@ -34,6 +34,20 @@ for (i,link) in samples.enumerated() {
     fixed["inbounds"] = [inbound]
     try JSONSerialization.data(withJSONObject: fixed).write(to: url)
     let result = try decode(LibXrayTestXray(request))
+    if i == 1 {
+        var pair: [Int32] = [-1, -1]
+        precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
+        defer { Darwin.close(pair[0]); Darwin.close(pair[1]) }
+        LibXraySetTunFd(pair[0])
+        LibXraySetMemoryLimitMB(30)
+        let started = try decode(LibXrayRunXray(request))
+        print("Offline core start", started)
+        fflush(stdout)
+        precondition(started["success"] as? Bool == true)
+        let stopped = try decode(LibXrayStopXray())
+        precondition(stopped["success"] as? Bool == true)
+        print("Offline VLESS Reality start and stop passed")
+    }
     print("Validation", i, result)
     fflush(stdout)
     if result["success"] as? Bool != true || standalone["success"] as? Bool != true { failures += 1 }
