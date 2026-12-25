@@ -22,11 +22,16 @@ for (i,link) in samples.enumerated() {
     let normalized = try ClientProfile.prepare(raw)
     var fixed = try JSONSerialization.jsonObject(with: Data(normalized.utf8)) as! [String:Any]
     let inbound: [String:Any] = ["protocol":"tun","settings":["name":"utun","MTU":1360] as [String:Any],"tag":"in_proxy"]
+    try Data(normalized.utf8).write(to: url)
+    let standalone = try decode(LibXrayTestXray(request))
+    print("Validation outbound", i, standalone)
+    fflush(stdout)
     fixed["inbounds"] = [inbound]
     try JSONSerialization.data(withJSONObject: fixed).write(to: url)
     let result = try decode(LibXrayTestXray(request))
     print("Validation", i, result)
-    if result["success"] as? Bool != true { failures += 1 }
+    fflush(stdout)
+    if result["success"] as? Bool != true || standalone["success"] as? Bool != true { failures += 1 }
 }
 let explicit = try ClientProfile.prepare(#"{"outbounds":[{"sendThrough":"192.0.2.5","settings":{"test":false,"id":0}}]}"#)
 precondition(explicit.contains("192.0.2.5") && explicit.contains("false"))
