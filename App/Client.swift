@@ -8,6 +8,9 @@ import NetworkExtension
     @Published var busy = true
     @Published var status = NEVPNStatus.invalid
     @Published var error = ""
+    @Published var lastFailure = ""
+    private var attempt = UUID()
+    private var connecting = false
     @Published var refreshNotice = ""
     private var setupComplete = false
     private var lastAttempt = Date.distantPast
@@ -36,6 +39,7 @@ import NetworkExtension
         if detail.domain == "NEConfigurationErrorDomain" && detail.code == 10 {
             reason = "iOS отказала в доступе к конфигурации VPN. Проверьте право Network Extensions в профилях приложения и расширения."
         }
+        lastFailure = "\(stage) · \(code)"
         error = "\(stage)\n\(code)\n\(reason)"
     }
     var active: Bool { status != .invalid && status != .disconnected }
@@ -75,9 +79,43 @@ import NetworkExtension
     func sync() {
         let old = status
         status = manager.connection.status
-        if old == .connecting && status == .disconnected && !requestedStop {
-            error = "Туннель не запустился. Проверьте конфигурацию сервера и доступ приложения к VPN."
+        if status == .connected {
+            connecting = false
+            lastFailure = ""
         }
+        if status == .connecting { connecting = true }
+        guard status == .disconnected || status == .invalid else { return }
+        guard !requestedStop, connecting || old == .connected || old == .disconnecting || old == .reasserting else { return }
+        connecting = false
+        let requestID = attempt
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard let self, self.attempt == requestID, !self.active, !self.requestedStop else { return }
+            var detail: NSError?
+            do { try await self.manager.connection.fetchLastDisconnectError() }
+            catch { detail = error as NSError }
+            guard self.attempt == requestID, !self.active, !self.requestedStop else { return }
+            self.lastFailure = self.disconnectText(detail)
+        }
+    }
+
+    private func disconnectText(_ failure: NSError?) -> String {
+        guard let failure else { return "Туннель остановился. iOS не передала код ошибки." }
+        let underlying = failure.userInfo[NSUnderlyingErrorKey] as? NSError
+        let issue = underlying?.domain == "Luma.Tunnel" ? underlying! : failure
+        let code = "\(issue.domain) / \(issue.code)"
+        guard issue.domain == "Luma.Tunnel" else { return "Отключение VPN · \(code)" }
+        let explanation: String
+        switch issue.code {
+        case 1: explanation = "Не передан сервер. Подключитесь из Luma."
+        case 2: explanation = "Не удалось разобрать ссылку сервера."
+        case 3: explanation = "iOS не применила настройки сети."
+        case 4: explanation = "Не удалось создать канал для пакетов."
+        case 5: explanation = "Xray не принял конфигурацию сервера."
+        case 6: explanation = "Не удалось создать временную конфигурацию."
+        default: explanation = "Сбой запуска туннеля."
+        }
+        return "\(explanation)\n\(code)"
     }
 
     private var requestedStop = false
@@ -139,6 +177,8 @@ import NetworkExtension
         if active { requestedStop = true; manager.connection.stopVPNTunnel(); return }
         guard !selected.isEmpty else { return }
         guard let tunnelID else { error = missingExtension; return }
+        attempt = UUID()
+        lastFailure = ""
         var stage = "Сохранение профиля VPN"
         busy = true
         defer { busy = false; sync() }
@@ -157,6 +197,13 @@ import NetworkExtension
             stage = "Запуск VPN-расширения"
             guard let session = manager.connection as? NETunnelProviderSession else { throw URLError(.unknown) }
             try session.startTunnel(options: ["link": selected as NSString])
+            let requestID = attempt
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard let self, self.attempt == requestID, !self.requestedStop, !self.active, self.lastFailure.isEmpty else { return }
+                self.connecting = true
+                self.sync()
+            }
         } catch { report(error, stage: stage) }
     }
 }

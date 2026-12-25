@@ -144,6 +144,19 @@ struct Home: View {
                 Text(client.selected.isEmpty ? (client.active ? "Luma VPN" : "Выберите сервер") : Feed.name(client.selected))
                     .foregroundStyle(.secondary).lineLimit(1)
             }
+            if !client.lastFailure.isEmpty && !client.active {
+                VStack(spacing: 8) {
+                    Text(client.lastFailure)
+                        .font(.footnote.weight(.medium))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    Text("Luma 0.2.1").font(.caption2)
+                }
+                .foregroundColor(.orange)
+                .padding(12)
+                .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+            }
             if client.busy { ProgressView() }
             if !client.refreshNotice.isEmpty {
                 Text(client.refreshNotice).font(.footnote).foregroundColor(.orange)
