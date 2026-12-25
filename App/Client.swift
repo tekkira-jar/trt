@@ -13,7 +13,31 @@ import NetworkExtension
     private var lastAttempt = Date.distantPast
     private var manager = NETunnelProviderManager()
     private let file = URL.applicationSupportDirectory.appending(path: "profiles.json")
-    private var tunnelID: String { Bundle.main.bundleIdentifier! + ".Tunnel" }
+    private var tunnelID: String? {
+        guard let directory = Bundle.main.builtInPlugInsURL,
+              let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        else { return nil }
+        for url in urls where url.pathExtension == "appex" {
+            guard let plugin = Bundle(url: url),
+                  let spec = plugin.object(forInfoDictionaryKey: "NSExtension") as? [String: Any],
+                  spec["NSExtensionPointIdentifier"] as? String == "com.apple.networkextension.packet-tunnel",
+                  let identifier = plugin.bundleIdentifier, !identifier.isEmpty else { continue }
+            return identifier
+        }
+        return nil
+    }
+
+    private let missingExtension = "В установленной Luma не найдено расширение VPN (Tunnel.appex). Проверьте, что при установке сохранены PlugIns."
+
+    private func report(_ failure: Error, stage: String) {
+        let detail = failure as NSError
+        let code = "\(detail.domain) / \(detail.code)"
+        var reason = "Проверьте разрешение на добавление VPN и подпись приложения и расширения."
+        if detail.domain == "NEConfigurationErrorDomain" && detail.code == 10 {
+            reason = "iOS отказала в доступе к конфигурации VPN. Проверьте право Network Extensions в профилях приложения и расширения."
+        }
+        error = "\(stage)\n\(code)\n\(reason)"
+    }
     var active: Bool { status != .invalid && status != .disconnected }
 
     func setup() async {
@@ -25,13 +49,18 @@ import NetworkExtension
                 let previous = UserDefaults.standard.string(forKey: "lastServer")
                 selected = feeds.lazy.flatMap { $0.links }.first(where: { Self.fingerprint($0) == previous }) ?? feeds.first?.links.first ?? ""
             }
+        } catch {
+            self.error = "Не удалось прочитать локальный список серверов."
+            return
+        }
+        guard let tunnelID else { error = missingExtension; return }
+        do {
             let managers = try await NETunnelProviderManager.loadAllFromPreferences()
             if let own = managers.first(where: { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == tunnelID }) {
                 manager = own
                 sync()
-
             }
-        } catch { self.error = "Не удалось загрузить профили. Проверьте подпись и разрешения VPN." }
+        } catch { report(error, stage: "Чтение профилей VPN") }
     }
 
     static func fingerprint(_ link: String) -> String {
@@ -109,6 +138,8 @@ import NetworkExtension
         guard !busy else { return }
         if active { requestedStop = true; manager.connection.stopVPNTunnel(); return }
         guard !selected.isEmpty else { return }
+        guard let tunnelID else { error = missingExtension; return }
+        var stage = "Сохранение профиля VPN"
         busy = true
         defer { busy = false; sync() }
         do {
@@ -121,9 +152,11 @@ import NetworkExtension
             manager.localizedDescription = "Luma"
             manager.isEnabled = true
             try await manager.saveToPreferences()
+            stage = "Чтение сохранённого профиля VPN"
             try await manager.loadFromPreferences()
+            stage = "Запуск VPN-расширения"
             guard let session = manager.connection as? NETunnelProviderSession else { throw URLError(.unknown) }
             try session.startTunnel(options: ["link": selected as NSString])
-        } catch { self.error = "Не удалось запустить VPN. Проверьте разрешение iOS и подпись расширения." }
+        } catch { report(error, stage: stage) }
     }
 }
