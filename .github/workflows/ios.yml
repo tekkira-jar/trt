@@ -6,10 +6,10 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Check subscriptions
@@ -28,7 +28,14 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build
       - name: Package and verify
         run: bash Scripts/package.sh
-      - uses: actions/upload-artifact@v4
+      - name: Downloadable IPA
+        uses: actions/upload-artifact@v7
+        with:
+          path: Luma.ipa
+          archive: false
+          if-no-files-found: error
+      - name: ZIP with checksum
+        uses: actions/upload-artifact@v7
         with:
           name: Luma-iOS16.3
           path: |
