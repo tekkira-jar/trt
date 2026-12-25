@@ -14,16 +14,21 @@ let dir = FileManager.default.temporaryDirectory
 let url = dir.appendingPathComponent("luma-test-\(UUID().uuidString).json")
 defer { try? FileManager.default.removeItem(at: url) }
 let request = try JSONSerialization.data(withJSONObject: ["datDir":dir.path,"configPath":url.path]).base64EncodedString()
+var failures = 0
 for (i,link) in samples.enumerated() {
     let source = try decode(LibXrayConvertShareLinksToXrayJson(Data(link.utf8).base64EncodedString()))
-    guard var config = source["data"] as? [String:Any] else { print("Conversion failed", i, source); continue }
-    print("Fixture", i, String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self))
-    for withTun in [false,true] {
-        if withTun {
-            let inbound: [String:Any] = ["protocol":"tun","settings":["name":"utun","MTU":1360] as [String:Any],"tag":"in_proxy"]
-            config["inbounds"] = [inbound]
-        }
-        try JSONSerialization.data(withJSONObject: config).write(to: url)
-        print("Validation",i,withTun,try decode(LibXrayTestXray(request)))
-    }
+    guard let config = source["data"] as? [String:Any] else { fatalError("Fixture \(i) conversion failed") }
+    let raw = String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self)
+    let normalized = try ClientProfile.prepare(raw)
+    var fixed = try JSONSerialization.jsonObject(with: Data(normalized.utf8)) as! [String:Any]
+    let inbound: [String:Any] = ["protocol":"tun","settings":["name":"utun","MTU":1360] as [String:Any],"tag":"in_proxy"]
+    fixed["inbounds"] = [inbound]
+    try JSONSerialization.data(withJSONObject: fixed).write(to: url)
+    let result = try decode(LibXrayTestXray(request))
+    print("Validation", i, result)
+    if result["success"] as? Bool != true { failures += 1 }
 }
+let explicit = try ClientProfile.prepare(#"{"outbounds":[{"sendThrough":"192.0.2.5","settings":{"test":false,"id":0}}]}"#)
+precondition(explicit.contains("192.0.2.5") && explicit.contains("false"))
+precondition(failures == 0, "Xray rejected \(failures) fixtures")
+print("All profile checks passed")

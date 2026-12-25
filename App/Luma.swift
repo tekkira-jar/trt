@@ -151,7 +151,7 @@ struct Home: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
-                    Text("Luma 0.2.1").font(.caption2)
+                    Text("Luma 0.2.2").font(.caption2)
                 }
                 .foregroundColor(.orange)
                 .padding(12)

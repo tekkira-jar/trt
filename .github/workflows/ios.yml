@@ -33,5 +33,36 @@ jobs:
           ls "$root"
           mac=$(find "$root" -name 'macos-*' -type d | head -1)
           test -n "$mac"
-          swiftc -F "$mac" -framework LibXray -lresolv Tests/Validate.swift -o "$RUNNER_TEMP/validate"
+          cp Tests/Validate.swift "$RUNNER_TEMP/main.swift"
+          swiftc -F "$mac" -framework LibXray -lresolv Tunnel/ClientProfile.swift "$RUNNER_TEMP/main.swift" -o "$RUNNER_TEMP/validate"
           "$RUNNER_TEMP/validate"
+      - name: Stage application
+        run: |
+          mkdir -p Payload
+          ditto --norsrc --noextattr build/Build/Products/Release-iphoneos/Luma.app Payload/Luma.app
+          test -d Payload/Luma.app/PlugIns/Tunnel.appex
+          plutil -lint VPN.entitlements
+      - name: Sign extension and app locally
+        run: bash Scripts/package.sh
+      - name: Verify iOS binaries and entitlements
+        run: python3 Scripts/verify.py
+      - name: Assemble IPA
+        run: |
+          zip -q -r -y Luma.ipa Payload
+          unzip -tq Luma.ipa
+          shasum -a 256 Luma.ipa > Luma.ipa.sha256
+      - name: Downloadable IPA
+        uses: actions/upload-artifact@v7
+        with:
+          path: Luma.ipa
+          archive: false
+          if-no-files-found: error
+      - name: ZIP with checksum
+        uses: actions/upload-artifact@v7
+        with:
+          name: Luma-iOS16.3
+          path: |
+            Luma.ipa
+            Luma.ipa.sha256
+          if-no-files-found: error
+          compression-level: 0

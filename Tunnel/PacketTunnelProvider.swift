@@ -18,12 +18,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let address = String(link.prefix { $0 != "#" })
         let json: String
         do {
-            json = try SwiftyXray.xrayShareLinkToJson(url: address)
-            guard let parsed = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
-                  let outbounds = parsed["outbounds"] as? [[String: Any]], !outbounds.isEmpty else {
-                completionHandler(failure(2))
-                return
-            }
+            let converted = try SwiftyXray.xrayShareLinkToJson(url: address)
+            json = try ClientProfile.prepare(converted)
         } catch {
             completionHandler(failure(2))
             return
@@ -54,11 +50,28 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 switch error {
                 case XrayBridgeError.socketPairFailed: completionHandler(self.failure(4))
                 case XrayBridgeError.invalidConfig: completionHandler(self.failure(2))
+                case SwiftyXRayError.invalidResponse(let response):
+                    completionHandler(self.failure(self.safeErrorCode(response)))
+                case is DecodingError: completionHandler(self.failure(13))
                 case is CocoaError: completionHandler(self.failure(6))
                 default: completionHandler(self.failure(5))
                 }
             }
         }
+    }
+
+    private func safeErrorCode(_ response: String) -> Int {
+        guard let data = Data(base64Encoded: response),
+              let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let message = (body["error"] as? String)?.lowercased() else { return 5 }
+        if message.contains("unable to send through") { return 7 }
+        if message.contains("fingerprint") { return 8 }
+        if message.contains("shortid") || message.contains("publickey") || message.contains("password") { return 9 }
+        if message.contains("servernames") || message.contains("reality") { return 10 }
+        if message.contains("vless") || message.contains("flow") { return 11 }
+        if message.contains("tun:") || message.contains("file descriptor") { return 12 }
+        if message.contains("transport") || message.contains("stream settings") { return 14 }
+        return 5
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
